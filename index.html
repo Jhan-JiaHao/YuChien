@@ -56,7 +56,6 @@
       padding: 18px 28px;
     }
 
-    /* 3D 開始載入後，若不希望「❚❚」擋住中央模型，可將按鈕移回右上角 */
     #music-btn.is-playing-corner {
       top: 16px;
       left: auto;
@@ -167,12 +166,12 @@
 <body>
   <button id="music-btn" class="is-start" type="button" onclick="handleMusicButton()" aria-label="播放背景音樂與載入 3D">▶</button>
 
-  <div id="note-watermark" aria-label="左下角留言浮水印">
+  <div id="note-watermark" class="collapsed" aria-label="左下角留言浮水印">
     <div class="note-header">
       <span class="note-badge">留言板</span>
       <div class="note-actions">
         <button class="note-mini-btn" type="button" onclick="resetNote()">重設</button>
-        <button class="note-mini-btn" id="collapse-btn" type="button" onclick="toggleCollapse()">收合</button>
+        <button class="note-mini-btn" id="collapse-btn" type="button" onclick="toggleCollapse()">展開</button>
       </div>
     </div>
     <div id="note-editor" contenteditable="true" spellcheck="false">To Dear 謙謙：
