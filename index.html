@@ -160,7 +160,7 @@
 
   <script>
     const uid = "f9f8839137e04358af97b1c0fc70031d";
-    const DEFAULT_VOLUME = 0.4; // 預設音量為 40%（範圍 0.0 ~ 1.0）
+    const DEFAULT_VOLUME = 0.4;
     const iframe = document.getElementById("api-frame");
     const audio = document.getElementById("bgm");
     const btn = document.getElementById("music-btn");
@@ -172,9 +172,10 @@
     const STORAGE_KEY = "sketchfab_3d_watermark_note_v1";
     const DEFAULT_NOTE = editor.innerText;
     let userPaused = false;
+    let audioUnlocked = false;
 
-    // 套用預設 40% 音量
     audio.volume = DEFAULT_VOLUME;
+    audio.load();
 
     const savedNote = localStorage.getItem(STORAGE_KEY);
     if (savedNote !== null) {
@@ -205,31 +206,33 @@
       }
     }
 
-    function autoStartMusic() {
-      if (userPaused) return;
+    function tryPlayWithVolume() {
       audio.volume = DEFAULT_VOLUME;
-
       audio.muted = false;
-      audio.play().then(() => {
+      return audio.play().then(() => {
+        audioUnlocked = true;
         updateBtn();
-      }).catch(() => {
+      });
+    }
+
+    function autoStartMusic() {
+      if (userPaused || audioUnlocked) return;
+
+      tryPlayWithVolume().catch(() => {
         audio.muted = true;
         audio.play().then(() => {
           updateBtn();
         }).catch((err) => {
-          console.error("自動播放失敗：", err);
+          console.error("靜音預載播放失敗：", err);
           updateBtn();
         });
       });
     }
 
-    function unmuteOnFirstInteraction() {
-      if (userPaused) return;
-      audio.volume = DEFAULT_VOLUME;
-      audio.muted = false;
-      audio.play().then(() => {
-        updateBtn();
-      }).catch(() => {
+    function unlockOnFirstTouch() {
+      if (userPaused || audioUnlocked) return;
+      tryPlayWithVolume().catch((err) => {
+        console.error("觸控播放失敗：", err);
         updateBtn();
       });
     }
@@ -248,31 +251,27 @@
 
     window.addEventListener("DOMContentLoaded", autoStartMusic);
 
-    ["pointerdown", "touchstart", "keydown"].forEach((eventName) => {
-      window.addEventListener(eventName, unmuteOnFirstInteraction, { once: true, passive: true });
+    ["pointerdown", "touchstart", "click", "keydown"].forEach((eventName) => {
+      window.addEventListener(eventName, unlockOnFirstTouch, { passive: true });
     });
 
     function toggleMusic() {
       audio.volume = DEFAULT_VOLUME;
       if (audio.paused) {
         userPaused = false;
-        audio.muted = false;
-        audio.play().then(() => {
-          updateBtn();
-        }).catch((err) => {
+        tryPlayWithVolume().catch((err) => {
           console.error("播放失敗：", err);
           btn.textContent = "播放失敗（看 Console）";
         });
       } else if (audio.muted) {
         userPaused = false;
-        audio.muted = false;
-        audio.play().then(() => {
-          updateBtn();
-        }).catch(() => {
+        tryPlayWithVolume().catch((err) => {
+          console.error("解除靜音失敗：", err);
           updateBtn();
         });
       } else {
         userPaused = true;
+        audioUnlocked = false;
         audio.pause();
         updateBtn();
       }
