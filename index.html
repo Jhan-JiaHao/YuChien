@@ -26,20 +26,49 @@
 
     #music-btn {
       position: fixed;
-      top: 16px;
-      right: 16px;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
       z-index: 9999;
       background: rgba(0, 0, 0, 0.85);
       color: #fff;
-      border: 1px solid rgba(255, 255, 255, 0.3);
-      padding: 10px 16px;
-      border-radius: 8px;
-      font-size: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      padding: 14px 24px;
+      border-radius: 999px;
+      font-size: 20px;
+      line-height: 1;
       cursor: pointer;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+      transition: transform 0.15s ease, background 0.2s ease, opacity 0.25s ease;
     }
 
     #music-btn:hover {
-      background: rgba(30, 30, 30, 0.95);
+      transform: translate(-50%, -50%) scale(1.05);
+      background: rgba(35, 35, 35, 0.95);
+    }
+
+    #music-btn.is-start {
+      background: rgba(20, 24, 30, 0.72);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border-color: rgba(255, 255, 255, 0.6);
+      font-size: 24px;
+      padding: 18px 28px;
+    }
+
+    /* 3D 開始載入後，若不希望「❚❚」擋住中央模型，可將按鈕移回右上角 */
+    #music-btn.is-playing-corner {
+      top: 16px;
+      left: auto;
+      right: 16px;
+      transform: none;
+      padding: 10px 16px;
+      font-size: 14px;
+      border-radius: 8px;
+    }
+
+    #music-btn.is-playing-corner:hover {
+      transform: scale(1.03);
     }
 
     /* 左下角可打字留言浮水印介面 */
@@ -136,11 +165,11 @@
   <script src="https://static.sketchfab.com/api/sketchfab-viewer-1.12.1.js"></script>
 </head>
 <body>
-  <button id="music-btn" type="button" onclick="toggleMusic()">▶ 播放背景音樂</button>
+  <button id="music-btn" class="is-start" type="button" onclick="handleMusicButton()" aria-label="播放背景音樂與載入 3D">▶</button>
 
   <div id="note-watermark" aria-label="左下角留言浮水印">
     <div class="note-header">
-      <span class="note-badge">✎ 留言浮水印（可直接在下方打字）</span>
+      <span class="note-badge">留言板</span>
       <div class="note-actions">
         <button class="note-mini-btn" type="button" onclick="resetNote()">重設</button>
         <button class="note-mini-btn" id="collapse-btn" type="button" onclick="toggleCollapse()">收合</button>
@@ -156,7 +185,7 @@
   </div>
 
   <iframe id="api-frame" allow="autoplay; fullscreen; xr-spatial-tracking" allowfullscreen></iframe>
-  <audio id="bgm" src="./bgm.mp3" loop preload="auto"></audio>
+  <audio id="bgm" src="./bgm.mp3" loop preload="metadata"></audio>
 
   <script>
     const uid = "f9f8839137e04358af97b1c0fc70031d";
@@ -171,11 +200,10 @@
 
     const STORAGE_KEY = "sketchfab_3d_watermark_note_v1";
     const DEFAULT_NOTE = editor.innerText;
-    let userPaused = false;
-    let audioUnlocked = false;
+
+    let sceneLoaded = false;
 
     audio.volume = DEFAULT_VOLUME;
-    audio.load();
 
     const savedNote = localStorage.getItem(STORAGE_KEY);
     if (savedNote !== null) {
@@ -196,84 +224,46 @@
       collapseBtn.textContent = isCollapsed ? "展開" : "收合";
     }
 
-    function updateBtn() {
-      if (!audio.paused && !audio.muted) {
-        btn.textContent = "❚❚ 暫停音樂";
-      } else if (!audio.paused && audio.muted) {
-        btn.textContent = "🔇 點一下開啟聲音";
-      } else {
-        btn.textContent = "▶ 播放背景音樂";
-      }
+    function loadSceneOnce() {
+      if (sceneLoaded) return;
+      sceneLoaded = true;
+
+      client.init(uid, {
+        success: function onSuccess(api) {
+          api.start();
+        },
+        error: function onError() {
+          sceneLoaded = false;
+          console.error("模型載入失敗，請檢查模型 UID 是否正確。");
+        }
+      });
     }
 
-    function tryPlayWithVolume() {
+    function playAudio() {
       audio.volume = DEFAULT_VOLUME;
       audio.muted = false;
       return audio.play().then(() => {
-        audioUnlocked = true;
-        updateBtn();
+        btn.classList.remove("is-start");
+        btn.classList.add("is-playing-corner");
+        btn.textContent = "❚❚";
+      }).catch((err) => {
+        console.error("播放失敗：", err);
+        btn.textContent = "▶";
       });
     }
 
-    function autoStartMusic() {
-      if (userPaused || audioUnlocked) return;
-
-      tryPlayWithVolume().catch(() => {
-        audio.muted = true;
-        audio.play().then(() => {
-          updateBtn();
-        }).catch((err) => {
-          console.error("靜音預載播放失敗：", err);
-          updateBtn();
-        });
-      });
-    }
-
-    function unlockOnFirstTouch() {
-      if (userPaused || audioUnlocked) return;
-      tryPlayWithVolume().catch((err) => {
-        console.error("觸控播放失敗：", err);
-        updateBtn();
-      });
-    }
-
-    client.init(uid, {
-      success: function onSuccess(api) {
-        api.start();
-        api.addEventListener("viewerready", function () {
-          autoStartMusic();
-        });
-      },
-      error: function onError() {
-        console.error("模型載入失敗，請檢查模型 UID 是否正確。");
+    function handleMusicButton() {
+      if (!sceneLoaded) {
+        loadSceneOnce();
+        playAudio();
+        return;
       }
-    });
 
-    window.addEventListener("DOMContentLoaded", autoStartMusic);
-
-    ["pointerdown", "touchstart", "click", "keydown"].forEach((eventName) => {
-      window.addEventListener(eventName, unlockOnFirstTouch, { passive: true });
-    });
-
-    function toggleMusic() {
-      audio.volume = DEFAULT_VOLUME;
       if (audio.paused) {
-        userPaused = false;
-        tryPlayWithVolume().catch((err) => {
-          console.error("播放失敗：", err);
-          btn.textContent = "播放失敗（看 Console）";
-        });
-      } else if (audio.muted) {
-        userPaused = false;
-        tryPlayWithVolume().catch((err) => {
-          console.error("解除靜音失敗：", err);
-          updateBtn();
-        });
+        playAudio();
       } else {
-        userPaused = true;
-        audioUnlocked = false;
         audio.pause();
-        updateBtn();
+        btn.textContent = "▶";
       }
     }
   </script>
