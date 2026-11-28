@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sketchfab 3D + 背景音樂 + 左下角留言浮水印</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #111;
+      font-family: "Microsoft JhengHei", "PingFang TC", sans-serif;
+    }
+
+    #api-frame {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: none;
+      z-index: 1;
+    }
+
+    #music-btn {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 9999;
+      background: rgba(0, 0, 0, 0.85);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    #music-btn:hover {
+      background: rgba(30, 30, 30, 0.95);
+    }
+
+    /* 左下角可打字留言浮水印介面 */
+    #note-watermark {
+      position: fixed;
+      left: 20px;
+      bottom: 20px;
+      z-index: 9998;
+      width: min(420px, calc(100vw - 40px));
+      background: rgba(18, 22, 28, 0.52);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 14px;
+      padding: 14px 16px;
+      color: rgba(255, 255, 255, 0.92);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+      transition: all 0.2s ease;
+    }
+
+    .note-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.72);
+      user-select: none;
+    }
+
+    .note-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 600;
+      letter-spacing: 0.3px;
+    }
+
+    .note-actions {
+      display: flex;
+      gap: 6px;
+    }
+
+    .note-mini-btn {
+      background: rgba(255, 255, 255, 0.12);
+      color: rgba(255, 255, 255, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    .note-mini-btn:hover {
+      background: rgba(255, 255, 255, 0.22);
+    }
+
+    #note-editor {
+      min-height: 118px;
+      max-height: 220px;
+      overflow-y: auto;
+      outline: none;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 14px;
+      line-height: 1.65;
+      color: rgba(255, 255, 255, 0.94);
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+      padding-right: 4px;
+    }
+
+    #note-editor:focus {
+      background: rgba(255, 255, 255, 0.05);
+      border-radius: 8px;
+      padding: 6px 8px;
+      margin: -6px -8px;
+    }
+
+    #note-watermark.collapsed #note-editor {
+      display: none;
+    }
+
+    #note-watermark.collapsed {
+      width: auto;
+      padding: 10px 14px;
+    }
+
+    #note-watermark.collapsed .note-header {
+      margin-bottom: 0;
+      gap: 12px;
+    }
+  </style>
+  <script src="https://static.sketchfab.com/api/sketchfab-viewer-1.12.1.js"></script>
+</head>
+<body>
+  <button id="music-btn" type="button" onclick="toggleMusic()">▶ 播放背景音樂</button>
+
+  <div id="note-watermark" aria-label="左下角留言浮水印">
+    <div class="note-header">
+      <span class="note-badge">✎ 留言浮水印（可直接在下方打字）</span>
+      <div class="note-actions">
+        <button class="note-mini-btn" type="button" onclick="resetNote()">重設</button>
+        <button class="note-mini-btn" id="collapse-btn" type="button" onclick="toggleCollapse()">收合</button>
+      </div>
+    </div>
+    <div id="note-editor" contenteditable="true" spellcheck="false">To Dear 謙謙：
+
+你一直都是我們最棒的承辦~
+
+即便園區結束了，但之後在任何時候，只要你有需要，我們都會站在你這裡的~
+
+所以請不要感到不捨和難過，請帶著滿滿的成就感往前走，因為至少在這段時間裡，我們一起很努力、辛苦地嘗試過了~</div>
+  </div>
+
+  <iframe id="api-frame" allow="autoplay; fullscreen; xr-spatial-tracking" allowfullscreen></iframe>
+  <audio id="bgm" src="./bgm.mp3" loop preload="auto"></audio>
+
+  <script>
+    const uid = "f9f8839137e04358af97b1c0fc70031d";
+    const DEFAULT_VOLUME = 0.4; // 預設音量為 40%（範圍 0.0 ~ 1.0）
+    const iframe = document.getElementById("api-frame");
+    const audio = document.getElementById("bgm");
+    const btn = document.getElementById("music-btn");
+    const editor = document.getElementById("note-editor");
+    const watermark = document.getElementById("note-watermark");
+    const collapseBtn = document.getElementById("collapse-btn");
+    const client = new window.Sketchfab(iframe);
+
+    const STORAGE_KEY = "sketchfab_3d_watermark_note_v1";
+    const DEFAULT_NOTE = editor.innerText;
+    let userPaused = false;
+
+    // 套用預設 40% 音量
+    audio.volume = DEFAULT_VOLUME;
+
+    const savedNote = localStorage.getItem(STORAGE_KEY);
+    if (savedNote !== null) {
+      editor.innerText = savedNote;
+    }
+
+    editor.addEventListener("input", () => {
+      localStorage.setItem(STORAGE_KEY, editor.innerText);
+    });
+
+    function resetNote() {
+      editor.innerText = DEFAULT_NOTE;
+      localStorage.setItem(STORAGE_KEY, DEFAULT_NOTE);
+    }
+
+    function toggleCollapse() {
+      const isCollapsed = watermark.classList.toggle("collapsed");
+      collapseBtn.textContent = isCollapsed ? "展開" : "收合";
+    }
+
+    function updateBtn() {
+      if (!audio.paused && !audio.muted) {
+        btn.textContent = "❚❚ 暫停音樂";
+      } else if (!audio.paused && audio.muted) {
+        btn.textContent = "🔇 點一下開啟聲音";
+      } else {
+        btn.textContent = "▶ 播放背景音樂";
+      }
+    }
+
+    function autoStartMusic() {
+      if (userPaused) return;
+      audio.volume = DEFAULT_VOLUME;
+
+      audio.muted = false;
+      audio.play().then(() => {
+        updateBtn();
+      }).catch(() => {
+        audio.muted = true;
+        audio.play().then(() => {
+          updateBtn();
+        }).catch((err) => {
+          console.error("自動播放失敗：", err);
+          updateBtn();
+        });
+      });
+    }
+
+    function unmuteOnFirstInteraction() {
+      if (userPaused) return;
+      audio.volume = DEFAULT_VOLUME;
+      audio.muted = false;
+      audio.play().then(() => {
+        updateBtn();
+      }).catch(() => {
+        updateBtn();
+      });
+    }
+
+    client.init(uid, {
+      success: function onSuccess(api) {
+        api.start();
+        api.addEventListener("viewerready", function () {
+          autoStartMusic();
+        });
+      },
+      error: function onError() {
+        console.error("模型載入失敗，請檢查模型 UID 是否正確。");
+      }
+    });
+
+    window.addEventListener("DOMContentLoaded", autoStartMusic);
+
+    ["pointerdown", "touchstart", "keydown"].forEach((eventName) => {
+      window.addEventListener(eventName, unmuteOnFirstInteraction, { once: true, passive: true });
+    });
+
+    function toggleMusic() {
+      audio.volume = DEFAULT_VOLUME;
+      if (audio.paused) {
+        userPaused = false;
+        audio.muted = false;
+        audio.play().then(() => {
+          updateBtn();
+        }).catch((err) => {
+          console.error("播放失敗：", err);
+          btn.textContent = "播放失敗（看 Console）";
+        });
+      } else if (audio.muted) {
+        userPaused = false;
+        audio.muted = false;
+        audio.play().then(() => {
+          updateBtn();
+        }).catch(() => {
+          updateBtn();
+        });
+      } else {
+        userPaused = true;
+        audio.pause();
+        updateBtn();
+      }
+    }
+  </script>
+</body>
+</html>
